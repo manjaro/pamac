@@ -38,7 +38,7 @@ namespace Pamac {
 		GenericArray<PendingWindowCall> pending_window_calls;
 		SearchProvider search_provider;
 		uint search_provider_id;
-		bool version;
+		bool show_version;
 		bool updates;
 		string? pkgname;
 		string? app_id;
@@ -52,13 +52,13 @@ namespace Pamac {
 			constructing_window = false;
 			pending_window_calls = new GenericArray<PendingWindowCall> ();
 
-			version = false;
+			show_version = false;
 			updates = false;
 			pkgname = null;
 			app_id = null;
 			search = null;
 			options = new OptionEntry[6];
-			options[0] = { "version", 0, 0, OptionArg.NONE, ref version, "Display version number", null };
+			options[0] = { "version", 0, 0, OptionArg.NONE, ref show_version, "Display version number", null };
 			options[1] = { "updates", 0, 0, OptionArg.NONE, ref updates, "Display updates", null };
 			options[2] = { "details", 0, 0, OptionArg.STRING, ref pkgname, "Display package details", "PACKAGE_NAME" };
 			options[3] = { "details-id", 0, 0, OptionArg.STRING, ref app_id, "Display package details", "APP_ID" };
@@ -210,7 +210,7 @@ namespace Pamac {
 		}
 
 		protected override int handle_local_options (VariantDict options) {
-			if (version) {
+			if (show_version) {
 				stdout.printf ("Pamac  %s\n", VERSION);
 				return 0;
 			} else if (updates) {

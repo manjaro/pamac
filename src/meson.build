@@ -20,7 +20,7 @@ else
   use_jemalloc = false
 endif
 
-common_vala_args = ['--pkg=posix', '--vapidir=' + join_paths(meson.global_source_root(), 'vapi')]
+common_vala_args = ['--pkg=posix']
 
 common_c_args = ['-DGETTEXT_PACKAGE="pamac"']
 jemalloc_link_args = []
