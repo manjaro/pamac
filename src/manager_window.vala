@@ -3555,8 +3555,13 @@ namespace Pamac {
 			if (database.config.enable_flatpak) {
 				yield;
 			}
-			pkgs.extend (snaps, null);
-			pkgs.extend (flatpaks, null);
+			// do not use extend: it does not add a reference to the packages
+			foreach (unowned SnapPackage pkg in snaps) {
+				pkgs.add (pkg);
+			}
+			foreach (unowned FlatpakPackage pkg in flatpaks) {
+				pkgs.add (pkg);
+			}
 			return pkgs;
 		}
 
@@ -3988,8 +3993,13 @@ namespace Pamac {
 			if (database.config.enable_flatpak) {
 				yield;
 			}
-			pkgs.extend (snaps, null);
-			pkgs.extend (flatpaks, null);
+			// do not use extend: it does not add a reference to the packages
+			foreach (unowned SnapPackage pkg in snaps) {
+				pkgs.add (pkg);
+			}
+			foreach (unowned FlatpakPackage pkg in flatpaks) {
+				pkgs.add (pkg);
+			}
 			return pkgs;
 		}
 
