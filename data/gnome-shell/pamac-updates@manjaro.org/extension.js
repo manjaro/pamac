@@ -161,12 +161,18 @@ class PamacUpdateIndicator extends Button {
 	}
 
 	_scheduleCheckUpdates() {
+		if (this._isDestroyed) return;
 		if (this._debounceTimeoutId) {
 			GLib.source_remove(this._debounceTimeoutId);
 			this._debounceTimeoutId = null;
 		}
 		this._debounceTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 2, () => {
 			this._debounceTimeoutId = null;
+			if (this._isDestroyed) return GLib.SOURCE_REMOVE;
+			if (this._updatesChecker) {
+				this._updatesChecker = new Pamac.UpdatesChecker();
+				this._updatesChecker.connect('updates-available', this._onUpdatesAvailable.bind(this));
+			}
 			this._checkUpdates();
 			return GLib.SOURCE_REMOVE;
 		});
@@ -220,6 +226,7 @@ class PamacUpdateIndicator extends Button {
 			this._pacmanMonitor.cancel();
 			this._pacmanMonitor = null;
 		}
+		this._isDestroyed = true;
 		super.destroy();
 	}
 
@@ -238,6 +245,7 @@ class PamacUpdateIndicator extends Button {
 	}
 
 	_updateStatus(notify) {
+		if (this._isDestroyed || !this.menuExpander) return;
 		if (UPDATES_PENDING > 0) {
 			// Updates pending
 			this.updateIcon.set_icon_name("pamac-tray-update");
@@ -287,11 +295,13 @@ class PamacUpdateIndicator extends Button {
 	}
 
 	_onUpdatesAvailable(obj, updatesCount) {
+		if (this._isDestroyed) return;
+		let prevPending = UPDATES_PENDING;
 		this._updateList = this._updatesChecker.updates_list;
 		// Store the new list
 		UPDATES_LIST = this._updateList;
 		UPDATES_PENDING = this._updateList.length;
-		this._updateStatus(NOTIFY);
+		this._updateStatus(NOTIFY && UPDATES_PENDING !== prevPending);
 	}
 
 	_showNotification(message) {
