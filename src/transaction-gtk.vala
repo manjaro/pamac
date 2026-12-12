@@ -441,8 +441,9 @@ namespace Pamac {
 		}
 
 		public async File get_icon_file (string url) {
-			var uri = File.new_for_uri (url);
-			var cached_icon = File.new_for_path (Path.build_filename (get_private_cache_dir ("app-icons"), uri.get_basename ()));
+			// different applications can use the same icon basename
+			string cache_key = Checksum.compute_for_string (ChecksumType.SHA256, url);
+			var cached_icon = File.new_for_path (Path.build_filename (get_private_cache_dir ("app-icons"), cache_key + ".png"));
 			try {
 				if (!cached_icon.query_exists ()) {
 					// download icon
