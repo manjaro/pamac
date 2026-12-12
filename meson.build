@@ -2,7 +2,7 @@ project('pamac', 'c', 'vala',
 		default_options : [
 		'prefix=/usr',
 		'sysconfdir=/etc',],
-		version : '12.0.0')
+		version : '12.0.1')
 
 # jemalloc option handling
 jemalloc_opt = get_option('jemalloc')
