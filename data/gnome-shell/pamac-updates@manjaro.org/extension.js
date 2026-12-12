@@ -46,6 +46,10 @@ let MANAGER_CMD        = "pamac-manager";
 let FIRST_BOOT         = 1;
 let UPDATES_PENDING    = 0;
 let UPDATES_LIST       = [];
+let UPDATES_NOTIFIED   = 0;   // number of updates at the last check which could notify
+// a checker can not be stopped: keep only one, else the old ones go on checking
+// and they trigger each other endlessly through the database lock they watch
+let UPDATES_CHECKER    = null;
 
 export default class PamacUpdateIndicatorExtension extends Extension {
 	constructor(metadata) {
@@ -107,8 +111,9 @@ class PamacUpdateIndicator extends Button {
 		this._updateStatus(false);
 
 		if (CHECK_INTERVAL > 0) {
-			this._updatesChecker = new Pamac.UpdatesChecker();
-			this._updatesChecker.connect('updates-available', this._onUpdatesAvailable.bind(this));
+			UPDATES_CHECKER ??= new Pamac.UpdatesChecker();
+			this._updatesChecker = UPDATES_CHECKER;
+			this._updatesAvailableId = this._updatesChecker.connect('updates-available', this._onUpdatesAvailable.bind(this));
 			this._applyConfig();
 			this._setupWatchers();
 			if (FIRST_BOOT) {
@@ -195,6 +200,10 @@ class PamacUpdateIndicator extends Button {
 	}
 
 	destroy() {
+		if (this._updatesAvailableId) {
+			this._updatesChecker.disconnect(this._updatesAvailableId);
+			this._updatesAvailableId = null;
+		}
 		if (this._notifSource) {
 			// Delete the notification source, which lay still have a notification shown
 			this._notifSource.destroy();
@@ -242,15 +251,22 @@ class PamacUpdateIndicator extends Button {
 			// Updates pending
 			this.updateIcon.set_icon_name("pamac-tray-update");
 			this._updateMenuExpander(true, __( "%u available update", "%u available updates", UPDATES_PENDING ).replace("%u", UPDATES_PENDING.toString()));
+			// notify again only when there are more updates, not at each check
+			// nor when their number decreases during a transaction
 			if (notify) {
-				this._showNotification(
-					_("Updates Available")
-				);
+				if (UPDATES_PENDING > UPDATES_NOTIFIED) {
+					this._showNotification(
+						_("Updates Available")
+					);
+				}
+				UPDATES_NOTIFIED = UPDATES_PENDING;
 			}
 		} else {
 			// Up to date
 			this.updateIcon.set_icon_name("pamac-tray-no-update");
 			this._updateMenuExpander(false, _("Your system is up to date"));
+			UPDATES_NOTIFIED = 0;
+			this._notification?.destroy();
 		}
 		this._checkShowHide();
 	}
