@@ -893,19 +893,23 @@ namespace Pamac {
 				return false;
 			});
 
-			// create screenshots and icons tmp dir
-			string[] tmp_dirs = {"/tmp/pamac-app-screenshots", "/tmp/pamac-app-icons"};
-			foreach (unowned string tmp_dir in tmp_dirs) {
-				var file = GLib.File.new_for_path (tmp_dir);
-				if (!file.query_exists ()) {
-					try {
-						Process.spawn_command_line_sync ("mkdir -p %s".printf (tmp_dir));
-						Process.spawn_command_line_sync ("chmod -R a+w %s".printf (tmp_dir));
-					} catch (SpawnError e) {
-						warning (e.message);
-					}
-				}
+			// package urls come from package metadata
+			link_label.activate_link.connect (on_activate_link);
+		}
+
+		// only open web and mail links: other schemes (file://, custom handlers…)
+		// found in package metadata could open local files or launch other applications
+		bool on_activate_link (string uri) {
+			string? scheme = Uri.parse_scheme (uri);
+			if (scheme != null) {
+				scheme = scheme.down ();
 			}
+			if (scheme == "http" || scheme == "https" || scheme == "mailto") {
+				// let the default handler open it
+				return false;
+			}
+			warning ("refusing to open link with unsupported scheme: %s", uri);
+			return true;
 		}
 
 		void update_icons () {
@@ -1206,7 +1210,9 @@ namespace Pamac {
 			});
 		}
 
-		Gtk.Widget populate_details_grid (string detail_type, string? detail, Gtk.Widget? previous_widget) {
+		// detail comes from package metadata (AUR, third-party repos, flatpak, snap):
+		// it is escaped unless is_markup is set, in which case the caller must escape it
+		Gtk.Widget populate_details_grid (string detail_type, string? detail, Gtk.Widget? previous_widget, bool is_markup = false) {
 			var label = new Gtk.Label ("<b>%s:</b>".printf (detail_type));
 			label.visible = true;
 			label.use_markup = true;
@@ -1239,11 +1245,12 @@ namespace Pamac {
 				box.add (mark_explicit_button);
 				details_grid.attach_next_to (box, label, Gtk.PositionType.RIGHT);
 			} else {
-				var label2 = new Gtk.Label (detail);
+				var label2 = new Gtk.Label (is_markup ? detail : Markup.escape_text (detail));
 				label2.visible = true;
 				label2.wrap = true;
 				label2.max_width_chars = 50;
 				label2.use_markup = true;
+				label2.activate_link.connect (on_activate_link);
 				label2.halign = Gtk.Align.START;
 				details_grid.attach_next_to (label2, label, Gtk.PositionType.RIGHT);
 			}
@@ -1388,10 +1395,14 @@ namespace Pamac {
 		}
 
 		async void get_screenshots_images (GenericArray<string> urls) {
+			// set_screenshots creates a new array for each displayed package:
+			// stop if another package was displayed while downloading
+			GenericArray<Gtk.Image> screenshots = current_screenshots;
 			foreach (unowned string url in urls) {
 				Gtk.Image image = null;
-				var uri = File.new_for_uri (url);
-				var cached_screenshot = File.new_for_path ("/tmp/pamac-app-screenshots/%s".printf (uri.get_basename ()));
+				// Different applications often use the same screenshot basename.
+				var cache_key = Checksum.compute_for_string (ChecksumType.SHA256, url);
+				var cached_screenshot = File.new_for_path (Path.build_filename (get_private_cache_dir ("app-screenshots"), cache_key + ".png"));
 				if (cached_screenshot.query_exists ()) {
 					image = new Gtk.Image.from_file (cached_screenshot.get_path ());
 					image.visible = true;
@@ -1400,14 +1411,20 @@ namespace Pamac {
 					try {
 						var inputstream = yield database.get_url_stream (url);
 						var pixbuf = yield new Gdk.Pixbuf.from_stream_at_scale_async (inputstream, -1, 300, true);
-						// save scaled image in tmp
-						FileOutputStream os = cached_screenshot.append_to (FileCreateFlags.NONE);
-						pixbuf.save_to_stream (os, "png");
+						// save scaled image in cache
+						// written to a temporary file then renamed: no partial image is left on error
+						uint8[] buffer;
+						pixbuf.save_to_buffer (out buffer, "png");
+						string? new_etag;
+						cached_screenshot.replace_contents (buffer, null, false, FileCreateFlags.PRIVATE, out new_etag);
 						image = new Gtk.Image.from_pixbuf (pixbuf);
 						image.visible = true;
 					} catch (Error e) {
 						warning ("%s: %s", url, e.message);
 					}
+				}
+				if (screenshots != current_screenshots) {
+					return;
 				}
 				// add images when they are ready
 				if (image != null) {
@@ -1468,13 +1485,13 @@ namespace Pamac {
 			}
 			unowned string? app_name = pkg.app_name;
 			if (app_name == null) {
-				name_label.set_markup ("<big><b>%s  %s</b></big>".printf (pkg.name, version));
+				name_label.set_markup (Markup.printf_escaped ("<big><b>%s  %s</b></big>", pkg.name, version));
 				app_image.pixbuf = package_icon;
 			} else {
 				if (software_mode) {
-					name_label.set_markup ("<big><b>%s  %s</b></big>".printf (Markup.escape_text (app_name), version));
+					name_label.set_markup (Markup.printf_escaped ("<big><b>%s  %s</b></big>", app_name, version));
 				} else {
-					name_label.set_markup ("<big><b>%s (%s)  %s</b></big>".printf (Markup.escape_text (app_name), pkg.name, version));
+					name_label.set_markup (Markup.printf_escaped ("<big><b>%s (%s)  %s</b></big>", app_name, pkg.name, version));
 				}
 				unowned string? icon = pkg.icon;
 				if (icon != null) {
@@ -1552,7 +1569,7 @@ namespace Pamac {
 						// always show build button
 						build_togglebutton.visible = true;
 						build_togglebutton.active = to_build.contains (pkg.name);
-						string aur_url = "http://aur.archlinux.org/packages/" + pkg.name;
+						string aur_url = Markup.escape_text ("http://aur.archlinux.org/packages/" + pkg.name);
 						if (escaped_url != null) {
 							link_label.set_markup ("<a href=\"%s\">%s</a>\n\n<a href=\"%s\">%s</a>".printf (escaped_url, escaped_url, aur_url, aur_url));
 						} else {
@@ -1633,8 +1650,8 @@ namespace Pamac {
 				unowned string packager_name = splitted[0];
 				if (splitted.length > 1) {
 					string packager_mail = splitted[1].split (">", 2)[0];
-					string packager_detail = "%s <a href=\"mailto:%s\">%s</a>".printf (packager_name, packager_mail, packager_mail);
-					previous_widget = populate_details_grid (dgettext (null, "Packager"), packager_detail, previous_widget);
+					string packager_detail = Markup.printf_escaped ("%s <a href=\"mailto:%s\">%s</a>", packager_name, packager_mail, packager_mail);
+					previous_widget = populate_details_grid (dgettext (null, "Packager"), packager_detail, previous_widget, true);
 				} else {
 					previous_widget = populate_details_grid (dgettext (null, "Packager"), pkg.packager, previous_widget);
 				}
@@ -1746,7 +1763,7 @@ namespace Pamac {
 			reinstall_togglebutton.visible = false;
 			install_togglebutton.visible = false;
 			// first infos
-			name_label.set_markup ("<big><b>%s  %s</b></big>".printf (aur_pkg.name, aur_pkg.version));
+			name_label.set_markup (Markup.printf_escaped ("<big><b>%s  %s</b></big>", aur_pkg.name, aur_pkg.version));
 			app_image.pixbuf = package_icon;
 			desc_label.set_text (aur_pkg.desc);
 			long_desc_label.visible = false;
@@ -1766,7 +1783,7 @@ namespace Pamac {
 				}
 			}
 			// infos
-			string aur_url = "http://aur.archlinux.org/packages/" + aur_pkg.name;
+			string aur_url = Markup.escape_text ("http://aur.archlinux.org/packages/" + aur_pkg.name);
 			unowned string? url = aur_pkg.url;
 			if (url != null) {
 				string escaped_url = Markup.escape_text (url);
@@ -1807,8 +1824,8 @@ namespace Pamac {
 					unowned string packager_name = splitted[0];
 					if (splitted.length > 1) {
 						string packager_mail = splitted[1].split (">", 2)[0];
-						string packager_detail = "%s <a href=\"mailto:%s\">%s</a>".printf (packager_name, packager_mail, packager_mail);
-						previous_widget = populate_details_grid (dgettext (null, "Packager"), packager_detail, previous_widget);
+						string packager_detail = Markup.printf_escaped ("%s <a href=\"mailto:%s\">%s</a>", packager_name, packager_mail, packager_mail);
+						previous_widget = populate_details_grid (dgettext (null, "Packager"), packager_detail, previous_widget, true);
 					} else {
 						previous_widget = populate_details_grid (dgettext (null, "Packager"), aur_pkg.packager, previous_widget);
 					}
@@ -1902,7 +1919,7 @@ namespace Pamac {
 			clear_screenshots_carousel ();
 			set_screenshots (snap_pkg);
 			// infos
-			name_label.set_markup ("<big><b>%s  %s</b></big>".printf (Markup.escape_text (snap_pkg.app_name), snap_pkg.version));
+			name_label.set_markup (Markup.printf_escaped ("<big><b>%s  %s</b></big>", snap_pkg.app_name, snap_pkg.version));
 			unowned string? icon = snap_pkg.icon;
 			if (icon != null) {
 				if (icon.has_prefix ("http")) {
@@ -2043,9 +2060,9 @@ namespace Pamac {
 			// infos
 			unowned string? app_name = flatpak_pkg.app_name;
 			if (app_name == null) {
-				name_label.set_markup ("<big><b>%s  %s</b></big>".printf (flatpak_pkg.name, flatpak_pkg.version));
+				name_label.set_markup (Markup.printf_escaped ("<big><b>%s  %s</b></big>", flatpak_pkg.name, flatpak_pkg.version));
 			} else {
-				name_label.set_markup ("<big><b>%s  %s</b></big>".printf (Markup.escape_text (app_name), flatpak_pkg.version));
+				name_label.set_markup (Markup.printf_escaped ("<big><b>%s  %s</b></big>", app_name, flatpak_pkg.version));
 			}
 			unowned string? icon = flatpak_pkg.icon;
 			if (icon != null) {
@@ -2110,10 +2127,18 @@ namespace Pamac {
 			switch (properties_stack.visible_child_name) {
 				case "files":
 					if (current_files != current_package_displayed.name) {
-						this.get_window ().set_cursor (new Gdk.Cursor.for_display (Gdk.Display.get_default (), Gdk.CursorType.WATCH));
 						var alpm_pkg = current_package_displayed as AlpmPackage;
+						if (alpm_pkg == null) {
+							break;
+						}
+						this.get_window ().set_cursor (new Gdk.Cursor.for_display (Gdk.Display.get_default (), Gdk.CursorType.WATCH));
 						alpm_pkg.get_files_async.begin ((obj, res) => {
 							var files = alpm_pkg.get_files_async.end (res);
+							// another package may have been displayed while loading
+							if (current_package_displayed != alpm_pkg) {
+								this.get_window ().set_cursor (null);
+								return;
+							}
 							StringBuilder text = new StringBuilder ();
 							foreach (unowned string file in files) {
 								if (text.len > 0) {
@@ -2123,7 +2148,7 @@ namespace Pamac {
 							}
 							files_textview.buffer.set_text (text.str, (int) text.len);
 							this.get_window ().set_cursor (null);
-							current_files = current_package_displayed.name;
+							current_files = alpm_pkg.name;
 						});
 						files_textview.buffer.set_text ("", 0);
 						packages_scrolledwindow.vadjustment.value = 0;
@@ -2132,16 +2157,18 @@ namespace Pamac {
 				case "build_files":
 					if (current_build_files != current_package_displayed.name) {
 						this.get_window ().set_cursor (new Gdk.Cursor.for_display (Gdk.Display.get_default (), Gdk.CursorType.WATCH));
-						database.get_aur_pkg_async.begin (current_package_displayed.name, (obj, res) => {
-							AURPackage pkg = database.get_aur_pkg_async.end (res);
-							if (pkg != null) {
-								transaction.populate_build_files_async.begin (pkg.packagebase, true, false, () => {
-									this.get_window ().set_cursor (null);
-								});
-							} else {
+						Package displayed_pkg = current_package_displayed;
+						database.get_aur_pkg_async.begin (displayed_pkg.name, (obj, res) => {
+							AURPackage? pkg = database.get_aur_pkg_async.end (res);
+							// another package may have been displayed while loading
+							if (pkg == null || current_package_displayed != displayed_pkg) {
 								this.get_window ().set_cursor (null);
+								return;
 							}
-							current_build_files = current_package_displayed.name;
+							current_build_files = displayed_pkg.name;
+							transaction.populate_build_files_async.begin (pkg.packagebase, true, false, () => {
+								this.get_window ().set_cursor (null);
+							});
 						});
 					}
 					break;
@@ -2549,19 +2576,21 @@ namespace Pamac {
 			if (is_update) {
 				row.action_icon.icon_name = "software-update-symbolic";
 				row.action_togglebutton.get_style_context ().add_class (Gtk.STYLE_CLASS_SUGGESTED_ACTION);
-				if (!(pkg.id in temporary_ignorepkgs)) {
+				// updates are tracked by name: pkg.id is the app id for apps
+				// and is not what run_sysupgrade passes to libpamac
+				if (!(pkg.name in temporary_ignorepkgs)) {
 					row.action_togglebutton.active = true;
 					row.action_icon.icon_name = "software-select-symbolic";
 				}
 				row.action_togglebutton.toggled.connect ((button) => {
 					if (button.active) {
-						to_update.add (pkg.id);
-						temporary_ignorepkgs.remove (pkg.id);
+						to_update.add (pkg.name);
+						temporary_ignorepkgs.remove (pkg.name);
 						// remove from config.ignorepkgs to override config
-						database.config.ignorepkgs.remove (pkg.id);
+						database.config.ignorepkgs.remove (pkg.name);
 					} else {
-						to_update.remove (pkg.id);
-						temporary_ignorepkgs.add (pkg.id);
+						to_update.remove (pkg.name);
+						temporary_ignorepkgs.add (pkg.name);
 					}
 					updates_ignored_row.visible = temporary_ignorepkgs.length > 0;
 					refresh_listbox_buttons ();
@@ -2721,11 +2750,11 @@ namespace Pamac {
 			AlpmPackage? alpm_pkg = pkg as AlpmPackage;
 			bool software_mode = local_config.software_mode;
 			if (app_name == null) {
-				row.name_label.set_markup ("<b>%s</b>".printf (pkg.name));
+				row.name_label.set_markup (Markup.printf_escaped ("<b>%s</b>", pkg.name));
 			} else if (alpm_pkg != null && !software_mode) {
-				row.name_label.set_markup ("<b>%s (%s)</b>".printf (Markup.escape_text (app_name), pkg.name));
+				row.name_label.set_markup (Markup.printf_escaped ("<b>%s (%s)</b>", app_name, pkg.name));
 			} else {
-				row.name_label.set_markup ("<b>%s</b>".printf (Markup.escape_text (app_name)));
+				row.name_label.set_markup (Markup.printf_escaped ("<b>%s</b>", app_name));
 			}
 			unowned string? desc = pkg.desc;
 			if (desc != null) {
@@ -2734,9 +2763,9 @@ namespace Pamac {
 				row.desc_label.label = "";
 			}
 			if (pkg is FlatpakPackage) {
-				row.version_label.set_markup ("<b>%s</b>".printf (pkg.version));
+				row.version_label.set_markup (Markup.printf_escaped ("<b>%s</b>", pkg.version));
 			} else {
-				row.version_label.set_markup ("<b>%s  (%s)</b>".printf (pkg.version, pkg.installed_version));
+				row.version_label.set_markup (Markup.printf_escaped ("<b>%s  (%s)</b>", pkg.version, pkg.installed_version));
 			}
 			if (pkg.download_size == 0) {
 				row.size_label.label = "";
@@ -2746,19 +2775,19 @@ namespace Pamac {
 			if (alpm_pkg != null && pkg.repo != null) {
 				if (pkg.repo == "community" || pkg.repo == "extra" || pkg.repo == "core" || pkg.repo == "multilib") {
 					if (software_mode) {
-						row.repo_label.set_markup ("<span foreground='grey'>%s</span>".printf (dgettext (null, "Official Repositories")));
+						row.repo_label.set_markup (Markup.printf_escaped ("<span foreground='grey'>%s</span>", dgettext (null, "Official Repositories")));
 					} else {
-						row.repo_label.set_markup ("<span foreground='grey'>%s (%s)</span>".printf (dgettext (null, "Official Repositories"), pkg.repo));
+						row.repo_label.set_markup (Markup.printf_escaped ("<span foreground='grey'>%s (%s)</span>", dgettext (null, "Official Repositories"), pkg.repo));
 					}
 				} else if (pkg.repo == dgettext (null, "AUR")) {
-					row.repo_label.set_markup ("<span foreground='grey'>%s</span>".printf (pkg.repo));
+					row.repo_label.set_markup (Markup.printf_escaped ("<span foreground='grey'>%s</span>", pkg.repo));
 				} else if (pkg.repo != null) {
-					row.repo_label.set_markup ("<span foreground='grey'>%s (%s)</span>".printf (dgettext (null, "Repositories"), pkg.repo));
+					row.repo_label.set_markup (Markup.printf_escaped ("<span foreground='grey'>%s (%s)</span>", dgettext (null, "Repositories"), pkg.repo));
 				}
 			} else if (pkg is FlatpakPackage) {
-				row.repo_label.set_markup ("<span foreground='grey'>%s (%s)</span>".printf (dgettext (null, "Flatpak"), pkg.repo));
+				row.repo_label.set_markup (Markup.printf_escaped ("<span foreground='grey'>%s (%s)</span>", dgettext (null, "Flatpak"), pkg.repo));
 			} else {
-				row.repo_label.set_markup ("<span foreground='grey'>%s</span>".printf (pkg.repo));
+				row.repo_label.set_markup (Markup.printf_escaped ("<span foreground='grey'>%s</span>", pkg.repo));
 			}
 			set_row_app_icon (row, pkg);
 			if (transaction.transaction_summary_contains (pkg.id)) {
@@ -2838,7 +2867,7 @@ namespace Pamac {
 				} else if (pkg is FlatpakPackage) {
 					if (pkg.id in flatpak_to_install ||
 						pkg.id in flatpak_to_remove ||
-						pkg.id in to_update) {
+						pkg.name in to_update) {
 						pamac_row.action_togglebutton.active = true;
 						pamac_row.action_icon.icon_name = "software-select-symbolic";
 					} else if (pkg.installed_version == null) {
@@ -3254,8 +3283,13 @@ namespace Pamac {
 					pkgs.add (pkg);
 				}
 			}
-			pkgs.extend (snaps, null);
-			pkgs.extend (flatpaks, null);
+			// do not use extend: it does not add a reference to the packages
+			foreach (unowned SnapPackage pkg in snaps) {
+				pkgs.add (pkg);
+			}
+			foreach (unowned FlatpakPackage pkg in flatpaks) {
+				pkgs.add (pkg);
+			}
 			if (cancellable.is_cancelled ()) {
 				return null;
 			}
@@ -3558,8 +3592,13 @@ namespace Pamac {
 			if (database.config.enable_flatpak) {
 				yield;
 			}
-			pkgs.extend (snaps, null);
-			pkgs.extend (flatpaks, null);
+			// do not use extend: it does not add a reference to the packages
+			foreach (unowned SnapPackage pkg in snaps) {
+				pkgs.add (pkg);
+			}
+			foreach (unowned FlatpakPackage pkg in flatpaks) {
+				pkgs.add (pkg);
+			}
 			return pkgs;
 		}
 
@@ -4029,8 +4068,13 @@ namespace Pamac {
 			if (database.config.enable_flatpak) {
 				yield;
 			}
-			pkgs.extend (snaps, null);
-			pkgs.extend (flatpaks, null);
+			// do not use extend: it does not add a reference to the packages
+			foreach (unowned SnapPackage pkg in snaps) {
+				pkgs.add (pkg);
+			}
+			foreach (unowned FlatpakPackage pkg in flatpaks) {
+				pkgs.add (pkg);
+			}
 			return pkgs;
 		}
 
@@ -4147,12 +4191,9 @@ namespace Pamac {
 		void refresh_updates (bool refresh_dbs) {
 			packages_stack.visible_child_name = "checking";
 			this.get_window ().set_cursor (new Gdk.Cursor.for_display (Gdk.Display.get_default (), Gdk.CursorType.WATCH));
-			bool check_aur_updates_backup = database.config.check_aur_updates;
-			database.config.check_aur_updates = check_aur_updates_backup && !local_config.software_mode;
 			if (refresh_dbs) {
 				transaction.refresh_dbs_async.begin (()=> {
 					database.get_updates_async.begin ((obj, res) => {
-						database.config.check_aur_updates = check_aur_updates_backup;
 						var updates = database.get_updates_async.end (res);
 						// copy updates in lists
 						repos_updates = new GenericArray<AlpmPackage> ();
@@ -4164,12 +4205,15 @@ namespace Pamac {
 							temporary_ignorepkgs.add (pkg.name);
 						}
 						aur_updates = new GenericArray<AURPackage> ();
-						foreach (unowned AURPackage pkg in updates.aur_updates) {
-							aur_updates.add (pkg);
-						}
-						foreach (unowned AURPackage pkg in updates.ignored_aur_updates) {
-							aur_updates.add (pkg);
-							temporary_ignorepkgs.add (pkg.name);
+						// AUR updates are hidden in software mode
+						if (!local_config.software_mode) {
+							foreach (unowned AURPackage pkg in updates.aur_updates) {
+								aur_updates.add (pkg);
+							}
+							foreach (unowned AURPackage pkg in updates.ignored_aur_updates) {
+								aur_updates.add (pkg);
+								temporary_ignorepkgs.add (pkg.name);
+							}
 						}
 						flatpak_updates = new GenericArray<FlatpakPackage> ();
 						foreach (unowned FlatpakPackage pkg in updates.flatpak_updates) {
@@ -4185,7 +4229,6 @@ namespace Pamac {
 				});
 			} else {
 				database.get_updates_async.begin ((obj, res) => {
-					database.config.check_aur_updates = check_aur_updates_backup;
 					var updates = database.get_updates_async.end (res);
 					// copy updates in lists
 					repos_updates = new GenericArray<AlpmPackage> ();
@@ -4197,12 +4240,15 @@ namespace Pamac {
 						temporary_ignorepkgs.add (pkg.name);
 					}
 					aur_updates = new GenericArray<AURPackage> ();
-					foreach (unowned AURPackage pkg in updates.aur_updates) {
-						aur_updates.add (pkg);
-					}
-					foreach (unowned AURPackage pkg in updates.ignored_aur_updates) {
-						aur_updates.add (pkg);
-						temporary_ignorepkgs.add (pkg.name);
+					// AUR updates are hidden in software mode
+					if (!local_config.software_mode) {
+						foreach (unowned AURPackage pkg in updates.aur_updates) {
+							aur_updates.add (pkg);
+						}
+						foreach (unowned AURPackage pkg in updates.ignored_aur_updates) {
+							aur_updates.add (pkg);
+							temporary_ignorepkgs.add (pkg.name);
+						}
 					}
 					flatpak_updates = new GenericArray<FlatpakPackage> ();
 					foreach (unowned FlatpakPackage pkg in updates.flatpak_updates) {

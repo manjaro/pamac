@@ -18,6 +18,14 @@
  */
 
 namespace Pamac {
+	// keep downloaded images in a private per-user cache: in a shared /tmp directory,
+	// another user could plant fake images or symlinks to make us write elsewhere
+	public string get_private_cache_dir (string name) {
+		string path = Path.build_filename (Environment.get_user_cache_dir (), "pamac", name);
+		DirUtils.create_with_parents (path, 0700);
+		return path;
+	}
+
 	public class TransactionGtk: Transaction {
 		// dialogs
 		GenericSet<string?> transaction_summary;
@@ -26,7 +34,9 @@ namespace Pamac {
 		public ProgressBox progress_box;
 		uint pulse_timeout_id;
 		public Gtk.ScrolledWindow details_window;
-		double scroll_value;
+		bool details_auto_scroll;
+		bool details_programmatic_scroll;
+		uint details_scroll_idle_id;
 		public Gtk.TextView details_textview;
 		public Gtk.Notebook build_files_notebook;
 		// package base whose files are in build_files_notebook: it can differ
@@ -47,6 +57,13 @@ namespace Pamac {
 			Object (database: database, local_config: local_config, application: application);
 		}
 
+		~TransactionGtk () {
+			if (details_scroll_idle_id != 0) {
+				Source.remove (details_scroll_idle_id);
+				details_scroll_idle_id = 0;
+			}
+		}
+
 		construct {
 			// create dialogs
 			transaction_summary = new GenericSet<string?> (str_hash, str_equal);
@@ -60,6 +77,33 @@ namespace Pamac {
 			details_window.visible = true;
 			details_window.hexpand = true;
 			details_window.vexpand = true;
+			details_auto_scroll = true;
+			details_programmatic_scroll = false;
+			details_scroll_idle_id = 0;
+			details_window.vadjustment.changed.connect (() => {
+				if (details_auto_scroll && details_scroll_idle_id == 0) {
+					details_scroll_idle_id = Idle.add_full (Priority.HIGH_IDLE + 20, () => {
+						details_scroll_idle_id = 0;
+						if (details_auto_scroll) {
+							var vadj = details_window.vadjustment;
+							double max_value = double.max (vadj.lower, vadj.upper - vadj.page_size);
+							if (vadj.value != max_value) {
+								details_programmatic_scroll = true;
+								vadj.value = max_value;
+								details_programmatic_scroll = false;
+							}
+						}
+						return Source.REMOVE;
+					});
+				}
+			});
+			details_window.vadjustment.value_changed.connect (() => {
+				if (!details_programmatic_scroll) {
+					var vadj = details_window.vadjustment;
+					double max_value = double.max (vadj.lower, vadj.upper - vadj.page_size);
+					details_auto_scroll = (vadj.value >= max_value - 1.0);
+				}
+			});
 			details_textview = new Gtk.TextView ();
 			details_textview.visible = true;
 			details_textview.editable = false;
@@ -70,11 +114,6 @@ namespace Pamac {
 			details_textview.bottom_margin = 8;
 			details_textview.left_margin = 8;
 			details_textview.right_margin = 8;
-			Gtk.TextIter iter;
-			details_textview.buffer.get_end_iter (out iter);
-			// place a mark at iter, the mark will stay there after we
-			// insert some text at the end because it has right gravity.
-			details_textview.buffer.create_mark ("scroll", iter, false);
 			details_window.add (details_textview);
 			// create build files notebook
 			build_files_notebook = new Gtk.Notebook ();
@@ -121,11 +160,6 @@ namespace Pamac {
 			details_textview.buffer.get_end_iter (out iter);
 			details_textview.buffer.insert (ref iter, message, -1);
 			details_textview.buffer.insert (ref iter, "\n", 1);
-			if (details_window.vadjustment.value >= scroll_value) {
-				scroll_value = details_window.vadjustment.value;
-				// scroll the mark onscreen
-				details_textview.scroll_mark_onscreen (details_textview.buffer.get_mark ("scroll"));
-			}
 		}
 
 		void display_action (string action) {
@@ -225,20 +259,29 @@ namespace Pamac {
 		}
 
 		protected override async int choose_provider (string depend, GenericArray<string> providers) {
-			var application_window = application.active_window;
-			var choose_provider_dialog = new ChooseProviderDialog (application_window);
-			choose_provider_dialog.title = dgettext (null, "Choose a provider for %s").printf (depend);
-			unowned Gtk.Box box = choose_provider_dialog.box;
 			var pkgs = new GenericArray<Package> ();
-			foreach (unowned string provider in providers) {
+			// providers not found are not displayed: keep the index of each
+			// displayed provider in the providers list given by libpamac
+			var providers_indexes = new GenericArray<int> ();
+			for (int i = 0; i < providers.length; i++) {
+				unowned string provider = providers[i];
 				var pkg = database.get_sync_pkg (provider);
 				if (pkg == null)  {
 					pkg = database.get_aur_pkg (provider);
 				}
 				if (pkg != null)  {
 					pkgs.add (pkg);
+					providers_indexes.add (i);
 				}
 			}
+			if (pkgs.length == 0) {
+				// nothing to choose: let libpamac use the first provider
+				return 0;
+			}
+			var application_window = application.active_window;
+			var choose_provider_dialog = new ChooseProviderDialog (application_window);
+			choose_provider_dialog.title = dgettext (null, "Choose a provider for %s").printf (depend);
+			unowned Gtk.Box box = choose_provider_dialog.box;
 			unowned Gtk.RadioButton? last_radiobutton = null;
 			foreach (unowned Package pkg in pkgs) {
 				string provider = "%s  %s  %s".printf (pkg.name, pkg.version, pkg.repo);
@@ -272,7 +315,10 @@ namespace Pamac {
 			});
 			choose_provider_dialog.show ();
 			yield;
-			return index;
+			if (index >= providers_indexes.length) {
+				return 0;
+			}
+			return providers_indexes[index];
 		}
 
 		protected override async bool ask_import_key (string pkgname, string key, string? owner) {
@@ -429,8 +475,9 @@ namespace Pamac {
 		}
 
 		public async Gdk.Pixbuf? get_icon_pixbuf (string url) {
-			var uri = File.new_for_uri (url);
-			var cached_icon = File.new_for_path ("/tmp/pamac-app-icons/%s".printf (uri.get_basename ()));
+			// different applications can use the same icon basename
+			string cache_key = Checksum.compute_for_string (ChecksumType.SHA256, url);
+			var cached_icon = File.new_for_path (Path.build_filename (get_private_cache_dir ("app-icons"), cache_key + ".png"));
 			Gdk.Pixbuf? pixbuf = null;
 			if (cached_icon.query_exists ()) {
 				try {
@@ -448,9 +495,12 @@ namespace Pamac {
 					if (width > 64) {
 						pixbuf = pixbuf.scale_simple (64, 64, Gdk.InterpType.BILINEAR);
 					}
-					// save scaled image in tmp
-					FileOutputStream os = cached_icon.append_to (FileCreateFlags.NONE);
-					pixbuf.save_to_stream (os, "png");
+					// save scaled image in cache
+					// written to a temporary file then renamed: no partial image is left on error
+					uint8[] buffer;
+					pixbuf.save_to_buffer (out buffer, "png");
+					string? new_etag;
+					cached_icon.replace_contents (buffer, null, false, FileCreateFlags.PRIVATE, out new_etag);
 				} catch (Error e) {
 					warning ("%s: %s", url, e.message);
 				}
@@ -469,7 +519,7 @@ namespace Pamac {
 			}
 			unowned string? icon = pkg.icon;
 			if (icon != null) {
-				if (icon.has_prefix ("http")) {
+				if (icon.has_prefix ("http://") || icon.has_prefix ("https://")) {
 					pixbuf = package_icon;
 					get_icon_pixbuf.begin (icon, (obj, res) => {
 						var downloaded_pixbuf = get_icon_pixbuf.end (res);
@@ -887,16 +937,19 @@ namespace Pamac {
 
 		protected override async void edit_build_files (GenericArray<string> pkgnames) {
 			foreach (unowned string pkgname in pkgnames) {
-				string action = dgettext (null, "Edit %s build files".printf (pkgname));
+				string action = dgettext (null, "Edit %s build files").printf (pkgname);
 				display_action (action);
 				// populate notebook
 				bool success = yield populate_build_files_async (pkgname, false, false);
 				if (!success) {
 					continue;
 				}
-				// remove noteboook from manager_window properties stack
-				unowned Gtk.Box manager_box = build_files_notebook.get_parent () as Gtk.Box;
-				manager_box.remove (build_files_notebook);
+				// remove noteboook from manager_window properties stack,
+				// it has no parent in pamac-installer
+				unowned Gtk.Box? manager_box = build_files_notebook.get_parent () as Gtk.Box;
+				if (manager_box != null) {
+					manager_box.remove (build_files_notebook);
+				}
 				// create dialog
 				var flags = Gtk.DialogFlags.MODAL;
 				int use_header_bar;
@@ -932,7 +985,9 @@ namespace Pamac {
 				// re-add noteboook to manager_window properties stack
 				box.remove (build_files_notebook);
 				dialog.destroy ();
-				manager_box.add (build_files_notebook);
+				if (manager_box != null) {
+					manager_box.add (build_files_notebook);
+				}
 				if (response == Gtk.ResponseType.CLOSE) {
 					// save modifications
 					yield save_build_files_async (pkgname);
