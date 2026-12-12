@@ -165,7 +165,7 @@ namespace Pamac {
 		void show_notification (string summary, string body) {
 			try {
 				close_notification ();
-				notification = new Notify.Notification (summary, body, "system-software-install-symbolic");
+				notification = new Notify.Notification (summary, body, "org.manjaro.pamac.manager-symbolic");
 				notification.set_timeout (Notify.EXPIRES_DEFAULT);
 				notification.add_action ("default", _("Details"), execute_updater);
 				notification.show ();
@@ -178,7 +178,7 @@ namespace Pamac {
 			try {
 				// get_closed_reason () is -1 while the notification is still displayed
 				if (notification != null && notification.get_closed_reason () == -1) {
-					notification.update (summary, body, "system-software-install-symbolic");
+					notification.update (summary, body, "org.manjaro.pamac.manager-symbolic");
 					notification.show ();
 				} else {
 					// no notification yet, or it expired or was dismissed: show a new one

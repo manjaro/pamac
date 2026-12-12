@@ -829,7 +829,7 @@ namespace Pamac {
 				about.transient_for = this;
 				about.developer_name = "Guillaume Benoit";
 				about.application_name = "Pamac";
-				about.application_icon = "system-software-install";
+				about.application_icon = "org.manjaro.pamac.manager";
 				about.comments = dgettext (null, "A Package Manager with Alpm, AUR, Flatpak and Snap support");
 				about.copyright = "Copyright © 2023-2026 Guillaume Benoit";
 				about.version = VERSION;

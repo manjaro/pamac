@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+ <!-- package: lower edge, then face -->
+ <rect x="12" y="16" width="104" height="104" rx="22" fill="#b5763a"/>
+ <rect x="12" y="10" width="104" height="104" rx="22" fill="#e9b778"/>
+ <!-- ribbon folded into a P: stem, bowl, then the two folds -->
+ <path d="M34 26h22v88H34z" fill="#1f9a4c"/>
+ <path d="M56 64h14a8.5 8.5 0 0 0 0-17H56L34 26h36a29.5 29.5 0 0 1 0 59H56z" fill="#35c467"/>
+ <path d="M34 26l22 21H34z" fill="#12703a"/>
+ <path d="M56 64h6l-6 21z" fill="#1c8a45"/>
+</svg>

@@ -62,7 +62,7 @@
   <template class="PamacManagerWindow" parent="AdwApplicationWindow">
     <property name="width-request">361</property>
     <property name="height-request">295</property>
-    <property name="icon-name">system-software-install</property>
+    <property name="icon-name">org.manjaro.pamac.manager</property>
     <signal name="close-request" handler="on_window_close_request" swapped="no"/>
     <property name="content">
       <object class="AdwToolbarView" id="main_box">

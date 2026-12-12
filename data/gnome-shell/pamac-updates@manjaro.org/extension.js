@@ -321,7 +321,7 @@ class PamacUpdateIndicator extends Button {
 			// We have to prepare this only once
 			this._notifSource = new MessageTray.Source({
 				title: _("Package Manager"),
-				icon: Gio.icon_new_for_string("system-software-install-symbolic"),
+				icon: Gio.icon_new_for_string("org.manjaro.pamac.manager-symbolic"),
 			});
 			// Take care of not leaving unneeded sources
 			this._notifSource.connect('destroy', ()=>{this._notifSource = null;});
