@@ -46,7 +46,7 @@ namespace Pamac {
 				dialog.margin_bottom = 3;
 				dialog.margin_start = 3;
 				dialog.margin_end = 3;
-				dialog.icon_name = "system-software-install";
+				dialog.icon_name = "org.manjaro.pamac.manager";
 				dialog.deletable = false;
 				unowned Gtk.Widget widget = dialog.add_button (dgettext (null, "_Close"), Gtk.ResponseType.CLOSE);
 				widget.grab_default ();

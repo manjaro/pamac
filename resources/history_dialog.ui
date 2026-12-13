@@ -7,7 +7,7 @@
     <property name="modal">1</property>
     <property name="default_width">600</property>
     <property name="default_height">500</property>
-    <property name="icon_name">system-software-install</property>
+    <property name="icon_name">org.manjaro.pamac.manager</property>
     <child internal-child="vbox">
       <object class="GtkBox" id="dialog-vbox">
         <property name="orientation">vertical</property>

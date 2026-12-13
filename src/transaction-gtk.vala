@@ -336,7 +336,7 @@ namespace Pamac {
 			dialog.margin_bottom = 3;
 			dialog.margin_start = 3;
 			dialog.margin_end = 3;
-			dialog.icon_name = "system-software-install";
+			dialog.icon_name = "org.manjaro.pamac.manager";
 			dialog.deletable = false;
 			dialog.add_button (dgettext (null, "Trust and Import"), Gtk.ResponseType.OK);
 			unowned Gtk.Widget widget = dialog.add_button (dgettext (null, "_Cancel"), Gtk.ResponseType.CANCEL);
@@ -961,7 +961,7 @@ namespace Pamac {
 				var dialog = new Gtk.Dialog.with_buttons (action,
 														application_window,
 														flags);
-				dialog.icon_name = "system-software-install";
+				dialog.icon_name = "org.manjaro.pamac.manager";
 				dialog.margin_top = 6;
 				dialog.margin_bottom = 6;
 				dialog.margin_start = 6;
@@ -1131,7 +1131,7 @@ namespace Pamac {
 				dialog.margin_bottom = 3;
 				dialog.margin_start = 3;
 				dialog.margin_end = 3;
-				dialog.icon_name = "system-software-install";
+				dialog.icon_name = "org.manjaro.pamac.manager";
 				dialog.deletable = false;
 				unowned Gtk.Widget widget = dialog.add_button (dgettext (null, "_Close"), Gtk.ResponseType.CLOSE);
 				var scrolledwindow = new Gtk.ScrolledWindow (null, null);
@@ -1194,7 +1194,7 @@ namespace Pamac {
 			dialog.margin_bottom = 3;
 			dialog.margin_start = 3;
 			dialog.margin_end = 3;
-			dialog.icon_name = "system-software-install";
+			dialog.icon_name = "org.manjaro.pamac.manager";
 			var textbuffer = new StringBuilder ();
 			if (details.length != 0) {
 				show_details (message + ":");
@@ -1251,7 +1251,7 @@ namespace Pamac {
 			dialog.margin_bottom = 3;
 			dialog.margin_start = 3;
 			dialog.margin_end = 3;
-			dialog.icon_name = "system-software-install";
+			dialog.icon_name = "org.manjaro.pamac.manager";
 			dialog.deletable = false;
 			dialog.add_button (dgettext (null, "Install"), Gtk.ResponseType.OK);
 			unowned Gtk.Widget widget = dialog.add_button (dgettext (null, "_Cancel"), Gtk.ResponseType.CANCEL);

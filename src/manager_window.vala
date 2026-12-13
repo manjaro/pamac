@@ -714,7 +714,7 @@ namespace Pamac {
 					dgettext (null, "Install Local Packages"), this, Gtk.FileChooserAction.OPEN,
 					dgettext (null, "_Cancel"), Gtk.ResponseType.CANCEL,
 					dgettext (null, "_Open"),Gtk.ResponseType.ACCEPT);
-				chooser.icon_name = "system-software-install";
+				chooser.icon_name = "org.manjaro.pamac.manager";
 				chooser.select_multiple = true;
 				chooser.create_folders = false;
 				Gtk.FileFilter package_filter = new Gtk.FileFilter ();
@@ -778,8 +778,8 @@ namespace Pamac {
 				Gtk.show_about_dialog (
 					this,
 					"program_name", "Pamac",
-					"icon_name", "system-software-install",
-					"logo_icon_name", "system-software-install",
+					"icon_name", "org.manjaro.pamac.manager",
+					"logo_icon_name", "org.manjaro.pamac.manager",
 					"comments", dgettext (null, "A Package Manager with Alpm, AUR, Flatpak and Snap support"),
 					"copyright", "Copyright © 2022 Guillaume Benoit",
 					"authors", authors,

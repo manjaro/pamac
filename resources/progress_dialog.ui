@@ -4,7 +4,7 @@
   <template class="PamacProgressDialog" parent="GtkApplicationWindow">
     <property name="title" translatable="yes">Progress</property>
     <property name="default_width">600</property>
-    <property name="icon_name">system-software-install</property>
+    <property name="icon_name">org.manjaro.pamac.manager</property>
     <property name="deletable">0</property>
     <property name="margin-top">6</property>
     <property name="margin-bottom">6</property>

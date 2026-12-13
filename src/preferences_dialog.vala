@@ -379,7 +379,7 @@ namespace Pamac {
 				Gtk.FileChooserAction.SELECT_FOLDER,
 				dgettext (null, "_Cancel"), Gtk.ResponseType.CANCEL,
 				dgettext (null, "_Choose"), Gtk.ResponseType.ACCEPT);
-			chooser.icon_name = "system-software-install";
+			chooser.icon_name = "org.manjaro.pamac.manager";
 			string default_build_dir = "/var/tmp";
 			unowned string config_build_dir = config.aur_build_dir;
 			try {
